@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+  # Next.js приложение (внутренний сервис, порт не пробрасывается наружу)
+  otto-analytics:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Порт не пробрасывается наружу - доступен только внутри Docker сети
+    expose:
+      - "3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_OTTO_API_URL=${NEXT_PUBLIC_OTTO_API_URL}
+      - NEXT_PUBLIC_OTTO_API_KEY=${NEXT_PUBLIC_OTTO_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/analytics?startDate=2024-01-01&endDate=2024-01-02"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - otto-network
+
+  # Nginx прокси (внутренний, будет проксироваться внешним nginx на сервере)
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    # Порт 80 доступен только внутри Docker сети
+    # Внешний nginx на сервере будет проксировать сюда
+    # Для локального тестирования пробрасываем порт 8080
+    expose:
+      - "80"
+    ports:
+      - "8080:80"  # Локальный доступ через http://localhost:8080
+    depends_on:
+      - otto-analytics
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - otto-network
+
+networks:
+  otto-network:
+    driver: bridge
+
